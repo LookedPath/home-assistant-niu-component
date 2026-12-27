@@ -102,14 +102,27 @@ class NiuSensor(NiuCoordinatorEntity, SensorEntity):
         self._last_native_value = None
         self._last_extra_attributes = None
 
+    def _fallback_charge(self):
+        if self._sensor_grp in (SENSOR_TYPE_BAT, SENSOR_TYPE_BAT2) and (
+            self._id_name == "batteryCharging"
+        ):
+            return self.coordinator.motor_charge_fallback(self._sensor_grp)
+        return None
+
     @property
     def available(self):
         """Return entity availability based on coordinator state."""
-        return self.coordinator.is_group_fresh(self._sensor_grp)
+        return (
+            self.coordinator.is_group_fresh(self._sensor_grp)
+            or self._fallback_charge() is not None
+        )
 
     @property
     def native_value(self):
         """Return the current sensor value, preserving the last good state."""
+        fallback = self._fallback_charge()
+        if fallback is not None:
+            return fallback
         value = self._get_value()
         if (
             value is not None
@@ -125,7 +138,9 @@ class NiuSensor(NiuCoordinatorEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        """Return extra attributes for the connectivity sensor."""
+        """Identify fallback readings and expose connectivity details."""
+        if self._fallback_charge() is not None:
+            return {"charge_source": "motor"}
         if self._sensor_grp == SENSOR_TYPE_MOTO and self._id_name == "isConnected":
             attributes = {
                 "bmsId": self.coordinator.api.getDataBat("bmsId"),

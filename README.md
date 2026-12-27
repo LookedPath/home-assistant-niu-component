@@ -88,3 +88,12 @@ Integration diagnostics expose refresh times, failure counts, error types and ba
 field types without including credentials, battery IDs, coordinates or response bodies.
 Logs include the reason for refresh failures and suppress identical repeats until the
 error changes or the endpoint recovers.
+
+If battery details fail or expire, each charge sensor can use a newer, validated
+percentage from the motor summary for that compartment. The sensor reports
+`charge_source: motor` during fallback and returns to detail data on recovery.
+Diagnostics show whether each cached motor percentage passes validation under
+`motor_charge_valid`. Check the motor endpoint timestamp for freshness.
+This adds no requests and does not extend the lifetime of temperature, health,
+connection status or mileage readings. Models without per-pack motor readings
+keep the usual 45-minute expiry.

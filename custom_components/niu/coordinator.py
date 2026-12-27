@@ -225,6 +225,19 @@ class NiuDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             < STALE_AFTER_SECONDS
         )
 
+    def motor_charge_fallback(self, group: str) -> int | float | None:
+        """Use a fresh motor summary only when pack detail has failed or expired."""
+        compartment = sensor_endpoint(group)
+        detail = self.endpoint_health.get(compartment)
+        if detail and not detail.error_type and self.is_group_fresh(group):
+            return None
+        if not self.is_group_fresh(SENSOR_TYPE_MOTO):
+            return None
+        motor = self.endpoint_health["motor"]
+        if detail and detail.last_success and motor.last_success <= detail.last_success:
+            return None
+        return self.api.motor_battery_charge(compartment)
+
     async def async_set_ignition(self, ignition: bool) -> bool:
         """Set ignition state and start a targeted confirmation job."""
         try:

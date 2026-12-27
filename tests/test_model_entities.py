@@ -75,6 +75,9 @@ class FakeCoordinator:
         self.last_update_success = True
         self.fresh = True
 
+    def motor_charge_fallback(self, group):
+        return None
+
     def is_group_fresh(self, group):
         return self.fresh
 

@@ -24,5 +24,9 @@ async def async_get_config_entry_diagnostics(
             }
             for name, health in coordinator.endpoint_health.items()
         },
+        "motor_charge_valid": {
+            name: coordinator.api.motor_battery_charge(name) is not None
+            for name in ("compartmentA", "compartmentB")
+        },
         "battery_structure": coordinator.api.battery_structure,
     }

@@ -184,3 +184,71 @@ class EntityFreshnessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sensor.native_value, 81)
         coordinator.fresh = True
         self.assertTrue(sensor.available)
+
+
+class MotorFallbackTest(unittest.IsolatedAsyncioTestCase):
+    async def test_status_1001_then_recovery(self):
+        api_module, module = load_integration_modules()
+        sensor_module, _ = load_entity_modules()
+
+        def response(a, b):
+            return FakeResponse(200, {"status": 0, "data": {"batteries": {
+                "compartmentA": {"batteryCharging": a, "isConnected": True},
+                "compartmentB": {"batteryCharging": b, "bmsId": "test"},
+            }}})
+
+        client = FakeClient(requests=[
+            response(50, 51), response(48, 49),
+            response(0, "47"), FakeResponse(200, {"status": 1001}),
+            response(40, 41), response(38, 39),
+        ])
+        api = api_module.NiuApi("user", "password", client=client)
+        api.sn = "test"
+        api.token = "valid"
+        api.token_expires_at = time.time() + 3600
+        coordinator = module.NiuDataUpdateCoordinator(
+            FakeHass(), FakeEntry(), api, module.NiuMetadata("test", "test"),
+            {"MOTO", "BAT", "BAT2"},
+        )
+        self.addCleanup(coordinator._cancel_freshness_timers)
+
+        def sensor(group, field="batteryCharging"):
+            return sensor_module.NiuSensor(
+                coordinator, "test", "charge", "%", field, group, "battery", None
+            )
+
+        a, b = sensor("BAT"), sensor("BAT2")
+        await coordinator._async_update_data()
+        self.assertEqual((a.native_value, b.native_value), (48, 49))
+        with self.assertLogs(module.__name__, level="WARNING"):
+            await coordinator._async_update_data()
+        self.assertEqual((a.native_value, b.native_value), (0, 47))
+        self.assertEqual(a.extra_state_attributes, {"charge_source": "motor"})
+        self.assertEqual(api.getDataBat("batteryCharging"), 48)
+        expired = datetime.now(UTC) - timedelta(minutes=46)
+        for compartment in ("compartmentA", "compartmentB"):
+            coordinator.endpoint_health[compartment].last_success = expired
+        self.assertTrue(a.available)
+        self.assertTrue(b.available)
+        self.assertFalse(sensor("BAT", "temperature").available)
+        self.assertFalse(sensor("BAT2", "gradeBattery").available)
+        api.dataMoto["data"]["batteries"]["compartmentA"]["isConnected"] = False
+        self.assertFalse(a.available)
+        self.assertTrue(b.available)
+        coordinator.endpoint_health["motor"].last_success = expired
+        self.assertFalse(b.available)
+        await coordinator._async_update_data()
+        self.assertEqual((a.native_value, b.native_value), (38, 39))
+        self.assertIsNone(a.extra_state_attributes)
+        self.assertEqual(len(client.request_calls), 6)
+
+    def test_invalid_motor_summary_cannot_supply_charge(self):
+        api = load_api_module().NiuApi("user", "password", client=FakeClient())
+        for reading in (None, {}, {"batteryCharging": 0},
+                        {"batteryCharging": 0, "isConnected": False, "bmsId": "B"},
+                        *({"batteryCharging": v, "isConnected": True}
+                          for v in (True, -1, 101, "nan", "inf", "unknown", None))):
+            with self.subTest(reading=reading):
+                api.dataMoto = {"data": {"batteries": {"compartmentA": reading}}}
+                self.assertIsNone(api.motor_battery_charge("compartmentA"))
+                self.assertIsNone(api.motor_battery_charge("compartmentB"))

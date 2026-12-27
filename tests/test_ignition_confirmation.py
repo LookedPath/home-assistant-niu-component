@@ -85,6 +85,9 @@ class FakeApi:
     def snapshot(self):
         return {"moto": getattr(self, "motor_data", None)}
 
+    def motor_battery_charge(self, compartment):
+        return None
+
     def getDataMoto(self, field):
         if field == "isAccOn":
             return self.state

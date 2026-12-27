@@ -619,12 +619,30 @@ class NiuApi:
                 raise NiuResponseError(f"Invalid battery {field}")
             try:
                 number = float(value)
-            except ValueError as err:
+            except (ValueError, OverflowError) as err:
                 raise NiuResponseError(f"Invalid battery {field}") from err
             if not math.isfinite(number) or not 0 <= number <= 100:
                 raise NiuResponseError(f"Battery {field} outside 0–100")
             result[field] = int(number) if number.is_integer() else number
         return result
+
+    def motor_battery_charge(self, compartment: str) -> int | float | None:
+        """Read only a validated pack percentage from the motor summary."""
+        batteries = self.getDataMoto("batteries")
+        if not isinstance(batteries, dict):
+            return None
+        reading = batteries.get(compartment)
+        if not isinstance(reading, dict):
+            return None
+        # A missing or malformed grade is irrelevant to the charge sensor.
+        fields = ("batteryCharging", "isConnected", "bmsId")
+        try:
+            valid = self._validate_battery(
+                {key: reading[key] for key in fields if key in reading}
+            )
+        except NiuResponseError:
+            return None
+        return valid["batteryCharging"]
 
     async def async_refresh_motor(self) -> dict[str, Any]:
         """Refresh motor, location, and last-ride data and return it."""
